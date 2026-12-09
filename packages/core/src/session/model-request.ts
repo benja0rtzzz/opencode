@@ -41,6 +41,7 @@ import { PluginHooks } from "../plugin/hooks.js"
 import { QuestionTool } from "../tool/plugin/question.js"
 import { Tool } from "../tool.js"
 import { SessionAffinity } from "./affinity.js"
+import { StepFailedError } from "./error.js"
 import { SessionHookMessage } from "./hook-message.js"
 import { MediaLimit } from "./media-limit.js"
 import { SessionModelTransport } from "./model-transport.js"
@@ -427,10 +428,10 @@ type Definitions = PluginHooks.Domains["session"]["context"]["tools"]
 
 /** Builds the model request for each session flow. Each entry runs its own plugin hook. */
 export interface Interface {
-  readonly primary: (input: Input) => Effect.Effect<Prepared<SessionContext>>
-  readonly compaction: (input: Input) => Effect.Effect<Prepared<SessionCompaction>>
-  readonly generate: (input: Input) => Effect.Effect<Prepared<SessionGenerate>>
-  readonly title: (input: Input) => Effect.Effect<Prepared<SessionTitle>>
+  readonly primary: (input: Input) => Effect.Effect<Prepared<SessionContext>, StepFailedError>
+  readonly compaction: (input: Input) => Effect.Effect<Prepared<SessionCompaction>, StepFailedError>
+  readonly generate: (input: Input) => Effect.Effect<Prepared<SessionGenerate>, StepFailedError>
+  readonly title: (input: Input) => Effect.Effect<Prepared<SessionTitle>, StepFailedError>
 }
 
 export class Service extends Context.Service<Service, Interface>()("@opencode/SessionModelRequest") {}
@@ -539,6 +540,9 @@ export const layer = Layer.effect(
         baseURL,
         headers: { ...base.http?.headers },
       })
+      // A plugin refused the call: fail the step before any request is built or sent.
+      if (modelHook.refuse)
+        return yield* new StepFailedError({ error: { type: "model.refused", message: modelHook.refuse.reason } })
       const request = {
         ...base,
         model:

@@ -89,6 +89,8 @@ export interface SessionModelRequest {
   readonly kind: SessionRequestKind
   baseURL?: string
   headers: Record<string, string>
+  /** Set to stop the call before any request is sent. The turn fails with `reason` shown to the user. */
+  refuse?: { reason: string }
 }
 
 export interface SessionHttpRequest {

@@ -407,4 +407,55 @@ describe("SessionModelRequest HTTP hooks", () => {
       ])
     }),
   )
+
+  it.effect("fails every request kind with the reason a model.request hook refuses with, before any HTTP request", () =>
+    Effect.gen(function* () {
+      const hooks = yield* PluginHooks.Service
+      let sent = 0
+      yield* hooks.register("session", "http.request", () =>
+        Effect.sync(() => {
+          sent++
+        }),
+      )
+      yield* hooks.register("session", "model.request", (event) =>
+        Effect.sync(() => {
+          event.refuse = { reason: "Budget exhausted" }
+        }),
+      )
+      const requests = yield* SessionModelRequest.Service.pipe(Effect.provide(SessionModelRequest.layer))
+
+      for (const kind of KINDS) {
+        const error = yield* requests[kind]({
+          session,
+          agent: Agent.ID.make("build"),
+          model,
+          system: [],
+          messages: [],
+        }).pipe(Effect.flip)
+        expect(error.message).toBe("Budget exhausted")
+        expect(error.error).toEqual({ type: "model.refused", message: "Budget exhausted" })
+      }
+      expect(sent).toBe(0)
+    }).pipe(Effect.provideService(SessionModelTransport.Service, transport)),
+  )
+
+  it.effect("leaves a request unchanged when a model.request hook does not refuse", () =>
+    Effect.gen(function* () {
+      const hooks = yield* PluginHooks.Service
+      yield* hooks.register("session", "model.request", (event) =>
+        Effect.sync(() => {
+          event.headers["x-plugin"] = "kept"
+        }),
+      )
+      const requests = yield* SessionModelRequest.Service.pipe(Effect.provide(SessionModelRequest.layer))
+      const prepared = yield* requests.primary({
+        session,
+        agent: Agent.ID.make("build"),
+        model,
+        system: [],
+        messages: [],
+      })
+      expect(prepared.request.http?.headers?.["x-plugin"]).toBe("kept")
+    }).pipe(Effect.provideService(SessionModelTransport.Service, transport)),
+  )
 })
